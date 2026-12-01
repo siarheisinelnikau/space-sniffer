@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError
 use std::time::{Duration, Instant};
 
 use crate::model::{EntryKind, Node, NodeId, ScanStats, ScanTree};
-use crate::scan_scope::ScanScope;
+use crate::scan_scope::{ScanScope, is_link};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 const CANCELLED: &str = "Scan cancelled";
@@ -759,21 +759,6 @@ fn check_cancelled(cancel: &AtomicBool) -> Result<(), String> {
     } else {
         Ok(())
     }
-}
-
-fn is_link(metadata: &Metadata) -> bool {
-    if metadata.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return true;
-        }
-    }
-    false
 }
 
 #[cfg(test)]

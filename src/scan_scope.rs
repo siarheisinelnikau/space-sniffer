@@ -1,8 +1,22 @@
 //! One traversal policy for initial scans, live rescans, and native watches.
 use std::{
     collections::HashSet,
+    fs::Metadata,
     path::{Path, PathBuf},
 };
+
+/// Treat Windows reparse points as leaves alongside symbolic links.
+pub(crate) fn is_link(metadata: &Metadata) -> bool {
+    let symlink = metadata.file_type().is_symlink();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        symlink || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    symlink
+}
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ScanScope {

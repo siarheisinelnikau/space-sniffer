@@ -4,7 +4,7 @@
 use crate::{
     live_tree::{LiveTree, path_key},
     model::{EntryKind, Node, ScanTree},
-    scan_scope::ScanScope,
+    scan_scope::{ScanScope, is_link},
     scanner::{self, ScanProgress},
 };
 use notify::{
@@ -860,20 +860,6 @@ fn entry_kind(metadata: &Metadata) -> EntryKind {
     } else {
         EntryKind::File
     }
-}
-
-fn is_link(metadata: &Metadata) -> bool {
-    if metadata.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if metadata.file_attributes() & 0x0400 != 0 {
-            return true;
-        }
-    }
-    false
 }
 
 /// Validate every ancestor inside the selected root before doing I/O below it.

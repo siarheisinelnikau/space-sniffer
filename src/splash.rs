@@ -112,7 +112,7 @@ impl Splash {
             }
             painter.line_segment(
                 [Pos2::new(scan, y(0.13)), Pos2::new(scan, y(0.87))],
-                Stroke::new(1.6, COPPER),
+                Stroke::new(1.6_f32, COPPER),
             );
         }
 
@@ -154,7 +154,7 @@ impl Splash {
             painter.rect_stroke(
                 folder.expand(4.0),
                 2.0,
-                Stroke::new(2.0, COPPER.gamma_multiply(reveal)),
+                Stroke::new(2.0_f32, COPPER.gamma_multiply(reveal)),
                 StrokeKind::Inside,
             );
         }
