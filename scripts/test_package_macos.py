@@ -30,6 +30,8 @@ class BundleTests(unittest.TestCase):
                     self.assertEqual(metadata["CFBundleVersion"], version)
                     self.assertEqual(metadata["CFBundlePackageType"], "APPL")
                     self.assertEqual(metadata["CFBundleDevelopmentRegion"], "en")
+                    icon = app / "Contents/Resources" / metadata["CFBundleIconFile"]
+                    self.assertEqual(icon.read_bytes()[:4], b"icns")
                     self.assertEqual((app / "Contents/Resources/LICENSE").read_bytes(), (REPOSITORY / "LICENSE").read_bytes())
                     self.assertEqual((app / "Contents/Resources/licenses/rust-auto-updator.txt").read_bytes(), (REPOSITORY / "licenses/rust-auto-updator.txt").read_bytes())
                     if os.name != "nt":

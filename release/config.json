@@ -7,7 +7,7 @@
       "name": "SpaceSniffer-v{version}-ubuntu-amd64.deb"
     },
     {
-      "name": "SpaceSniffer-v{version}-windows-amd64.exe"
+      "name": "SpaceSniffer-v{version}.exe"
     }
   ],
   "notices": false,

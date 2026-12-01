@@ -24,7 +24,7 @@ function fixture(options = {}) {
   const oldExecutable = Buffer.from('Original checked executable fixture');
   const executable = Buffer.from('New checked executable fixture');
   const debian = Buffer.from('Checked Debian package fixture');
-  const names = [`SpaceSniffer-${tag}-windows-amd64.exe`, `SpaceSniffer-${tag}-ubuntu-amd64.deb`];
+  const names = [`SpaceSniffer-${tag}.exe`, `SpaceSniffer-${tag}-ubuntu-amd64.deb`];
   const oldData = [oldExecutable, debian];
   const newData = [executable, debian];
   names.forEach((name, index) => fs.writeFileSync(path.join(root, 'release', name), newData[index]));
@@ -134,13 +134,13 @@ test('a failed upload remains a draft and the next run safely resumes by ID', as
 
 test('publishes only the two platform downloads when no release exists', async () => {
   const state = fixture({none: true});
-  for (const extra of ['SpaceSniffer-v0.6.2.exe', 'space-sniffer_0.6.2_amd64.deb', 'SHA256SUMS.txt']) {
+  for (const extra of ['SpaceSniffer-v0.6.2-windows-amd64.exe', 'space-sniffer_0.6.2_amd64.deb', 'SHA256SUMS.txt']) {
     fs.writeFileSync(path.join(state.root, 'release', extra), 'unused');
   }
   await publish(state);
   assert.deepEqual(state.mutations, [
     'create',
-    'upload:SpaceSniffer-v0.6.2-windows-amd64.exe',
+    'upload:SpaceSniffer-v0.6.2.exe',
     'upload:SpaceSniffer-v0.6.2-ubuntu-amd64.deb',
     'publish',
   ]);

@@ -40,6 +40,19 @@ pub(super) fn attach_parent_console() {
     }
 }
 
+pub(super) fn reduce_motion() -> bool {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SystemParametersInfoW(action: u32, param: u32, value: *mut i32, flags: u32) -> i32;
+    }
+    const SPI_GETCLIENTAREAANIMATION: u32 = 0x1042;
+    let mut enabled = 0;
+    // SAFETY: this read-only action writes one Win32 BOOL into the supplied i32.
+    unsafe {
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut enabled, 0) == 0 || enabled == 0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3,6 +3,46 @@ use std::{
     process::Command,
 };
 
+pub(super) fn reduce_motion() -> bool {
+    // GNOME on supported Ubuntu versions may predate the portal's reduced-motion key.
+    let gnome = std::env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if gnome
+        .split(':')
+        .any(|name| matches!(name, "gnome" | "ubuntu"))
+        && let Ok(result) = Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+            .output()
+        && result.status.success()
+    {
+        return result.stdout.starts_with(b"false");
+    }
+    let result = Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--timeout",
+            "1",
+            "--dest",
+            "org.freedesktop.portal.Desktop",
+            "--object-path",
+            "/org/freedesktop/portal/desktop",
+            "--method",
+            "org.freedesktop.portal.Settings.Read",
+            "org.freedesktop.appearance",
+            "reduced-motion",
+        ])
+        .output();
+    result.map_or(true, |result| {
+        !result.status.success()
+            || !result
+                .stdout
+                .windows(b"uint32 0".len())
+                .any(|part| part == b"uint32 0")
+    })
+}
+
 pub(super) fn roots() -> Vec<PathBuf> {
     let mut roots = vec![PathBuf::from("/")];
     if let Some(home) = std::env::var_os("HOME") {

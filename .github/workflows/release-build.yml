@@ -38,7 +38,7 @@ jobs:
       run: |
         $env:RELEASE_TAG = "v" + ((Get-Content Cargo.toml | Select-String '^version = "([^"]+)"$' | Select-Object -First 1).Matches.Groups[1].Value)
         New-Item -ItemType Directory -Path release -Force | Out-Null
-        $assetName = "SpaceSniffer-${env:RELEASE_TAG}-windows-amd64.exe"
+        $assetName = "SpaceSniffer-${env:RELEASE_TAG}.exe"
         Copy-Item -LiteralPath target/x86_64-pc-windows-msvc/release/space-sniffer.exe -Destination "release/$assetName"
     - name: Upload executable
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

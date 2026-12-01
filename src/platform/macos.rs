@@ -29,6 +29,10 @@ pub(super) fn reveal_command(path: &Path, _is_directory: bool) -> Command {
     command
 }
 
+pub(super) fn reduce_motion() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

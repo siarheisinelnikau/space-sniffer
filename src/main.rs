@@ -2,9 +2,14 @@
 
 mod app;
 mod app_updates;
+mod instance;
 mod platform;
+mod settings;
 #[cfg(target_os = "windows")]
 mod software_host;
+mod splash;
+#[cfg(all(feature = "diagnostics", target_os = "windows"))]
+mod startup_record;
 
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 
@@ -65,17 +70,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let path = args.first().map(PathBuf::from);
     #[cfg(target_os = "windows")]
-    software_host::run(path, cleanup)?;
+    if (app::capture_requested()
+        || (cfg!(feature = "diagnostics")
+            && std::env::var_os("SPACE_SNIFFER_STARTUP_RECORD_TO").is_some()))
+        && std::env::var_os("SPACE_SNIFFER_TEST_DATA").is_none()
+    {
+        return Err("Capture requires an isolated SPACE_SNIFFER_TEST_DATA directory".into());
+    }
+    let data =
+        platform::data_directory().ok_or("Could not locate Space Sniffer's data directory")?;
+    let Some(primary) = instance::claim(&data, path.as_deref())? else {
+        return Ok(());
+    };
+    let motion = platform::MotionPreference::read();
+    #[cfg(target_os = "windows")]
+    software_host::run(path, cleanup, &primary.mailbox, motion)?;
     #[cfg(not(target_os = "windows"))]
     {
         let _ = cleanup;
-        run_gpu(path)?;
+        run_gpu(path, primary.mailbox.clone(), motion)?;
     }
     Ok(())
 }
 
 #[cfg(not(target_os = "windows"))]
-fn run_gpu(path: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
+fn run_gpu(
+    path: Option<PathBuf>,
+    mailbox: PathBuf,
+    motion: platform::MotionPreference,
+) -> Result<(), Box<dyn std::error::Error>> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Space Sniffer")
@@ -88,30 +111,28 @@ fn run_gpu(path: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     eframe::run_native(
         "Space Sniffer",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(&cc.egui_ctx, cc.storage, path)))),
+        Box::new(move |cc| {
+            let mailbox = instance::Mailbox::watch(mailbox, cc.egui_ctx.clone())?;
+            Ok(Box::new(
+                app::App::new(&cc.egui_ctx, cc.storage, path)
+                    .with_mailbox(mailbox)
+                    .with_splash(motion),
+            ))
+        }),
     )?;
     Ok(())
 }
 
 fn app_icon() -> eframe::egui::IconData {
-    let mut rgba = vec![0; 64 * 64 * 4];
-    for y in 0..64 {
-        for x in 0..64 {
-            let color = if (7..35).contains(&x) && (7..57).contains(&y) {
-                [100, 207, 187, 255]
-            } else if (39..57).contains(&x) && (7..34).contains(&y) {
-                [64, 111, 161, 255]
-            } else if (39..57).contains(&x) && (38..57).contains(&y) {
-                [167, 120, 62, 255]
-            } else {
-                [17, 22, 32, 255]
-            };
-            rgba[(y * 64 + x) * 4..(y * 64 + x + 1) * 4].copy_from_slice(&color);
-        }
-    }
+    let mark = image::load_from_memory_with_format(
+        include_bytes!("../assets/mark.png"),
+        image::ImageFormat::Png,
+    )
+    .expect("Bundled application mark must decode")
+    .into_rgba8();
     eframe::egui::IconData {
-        rgba,
-        width: 64,
-        height: 64,
+        width: mark.width(),
+        height: mark.height(),
+        rgba: mark.into_raw(),
     }
 }

@@ -66,14 +66,14 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
         run: |
           New-Item -ItemType Directory -Path release -Force | Out-Null
-          $assetName = "SpaceSniffer-${env:RELEASE_TAG}-windows-amd64.exe"
+          $assetName = "SpaceSniffer-${env:RELEASE_TAG}.exe"
           Copy-Item -LiteralPath target/x86_64-pc-windows-msvc/release/space-sniffer.exe -Destination "release/$assetName"
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
           name: windows-executable
           path: |
-            release/SpaceSniffer-${{ steps.version.outputs.release_tag }}-windows-amd64.exe
+            release/SpaceSniffer-${{ steps.version.outputs.release_tag }}.exe
           if-no-files-found: error
 
   ubuntu:

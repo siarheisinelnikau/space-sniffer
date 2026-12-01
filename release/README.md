@@ -10,4 +10,4 @@ This setup does not introduce a project signing key or Windows Authenticode sign
 
 The original CI and publication workflows remain available. Changes to the release tooling or notes on `main` automatically run this path in build-only mode; they never publish a release. Actual publication remains an explicit manual action. A successful candidate run verifies CI packaging, not interactive installation or hardware compatibility.
 
-At setup, `main` declares 0.6.1 while the latest stable release is 0.6.4. Reconcile the intended newer release source into `main` before preparing another version. Publication from the stale version is deliberately refused.
+Keep the published product changes on `main` when preparing a new version. Preflight rejects a source version older than the latest stable release.

@@ -8,7 +8,7 @@ A native, live disk usage explorer written in Rust with [egui](https://github.co
 
 ![Space Sniffer on Windows: compact sidebar and live nested disk usage map](docs/screenshot.png)
 
-Space Sniffer 0.5.0 on Windows, rendered by the application with an isolated sample folder. Language and theme controls are available at the top of the sidebar.
+Space Sniffer on Windows, rendered by the application with an isolated sample folder.
 
 This is an independent implementation inspired by [SpaceSniffer by Uderzo Software](https://www.uderzo.it/main_products/space_sniffer/). It is not affiliated with Uderzo Software and does not use the original application's source code or assets.
 
@@ -88,15 +88,19 @@ Install Rust and Xcode Command Line Tools (`xcode-select --install`), then run f
 cargo run --locked --release -- "$HOME"
 ```
 
-Download and run the standalone Windows executable from [GitHub Releases](https://github.com/siarheisinelnikau/space-sniffer/releases/latest). New releases use **SpaceSniffer-vVERSION-windows-amd64.exe**, such as `SpaceSniffer-v0.6.1-windows-amd64.exe`. The file needs no installation or extraction. For Ubuntu x86-64, download **SpaceSniffer-vVERSION-ubuntu-amd64.deb** and install it with `sudo apt install ./SpaceSniffer-v0.6.1-ubuntu-amd64.deb`. This adds the application-menu launcher. Packages are built on Ubuntu 22.04; macOS remains a source build. Publishing retains existing releases and assets. See the [release naming and publishing rules](CONTRIBUTING.md#releases).
+Download and run the standalone Windows executable from [GitHub Releases](https://github.com/siarheisinelnikau/space-sniffer/releases/latest). The x86-64 executable is named **SpaceSniffer-vVERSION.exe**, such as `SpaceSniffer-v0.7.0.exe`. The file needs no installation or extraction. For Ubuntu x86-64, download **SpaceSniffer-vVERSION-ubuntu-amd64.deb** and install it with `sudo apt install ./SpaceSniffer-v0.7.0-ubuntu-amd64.deb`. This adds the application-menu launcher. Packages are built on Ubuntu 22.04 and macOS remains a source build. See the [release naming and publishing rules](CONTRIBUTING.md#releases).
 
 ## Language and appearance
 
-Use **Language** at the top of the sidebar to choose **English**, **Русский**, **Français**, **Deutsch**, **Español**, or **Italiano**. The interface changes immediately, including the scan controls, progress and watcher messages, selection actions, filters, help, and update settings. English is the default language and the fallback for unknown messages. Filenames, paths, filter syntax, release notes supplied by GitHub, and technical operating-system details retain their original text.
+Open **Settings** from the sidebar and use **Language** to choose **English**, **Русский**, **Français**, **Deutsch**, **Español**, or **Italiano**. The interface changes immediately, including the scan controls, progress and watcher messages, selection actions, filters, help, and update settings. English is the default language and the fallback for unknown messages. Filenames, paths, filter syntax, release notes supplied by GitHub, and technical operating-system details retain their original text.
 
 Choose **Light** or **Dark** beside **Theme** to change the interface immediately. Both preferences are saved with the existing per-user settings and survive restarting or updating the portable executable. Existing installations keep the dark appearance until another theme is selected. Language and theme changes do not start a scan, contact a server, or introduce a recurring redraw timer.
 
-![Space Sniffer 0.5.0 using the Russian interface and light theme on an isolated Windows sample folder](docs/light-russian.png)
+Clear **Show splash screen on launch** to go straight to the workspace. Click or press a key to skip the animation for one launch. The app also opens directly when the desktop requests reduced motion. Starting the app again brings the existing window forward and opens a folder supplied on the command line in that window.
+
+![Space Sniffer Settings on Windows with language, theme, and the startup splash preference](docs/settings.png)
+
+![Space Sniffer using the Russian interface and light theme on an isolated Windows sample folder](docs/light-russian.png)
 
 The same application components and CPU/GDI renderer produce both themes. This is an application-generated client-area capture, not a desktop automation screenshot.
 

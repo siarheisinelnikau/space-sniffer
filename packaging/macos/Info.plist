@@ -6,6 +6,7 @@
     <key>CFBundleDisplayName</key><string>Space Sniffer</string>
     <key>CFBundleName</key><string>Space Sniffer</string>
     <key>CFBundleExecutable</key><string>space-sniffer</string>
+    <key>CFBundleIconFile</key><string>app.icns</string>
     <key>CFBundleIdentifier</key><string>io.github.siarheisinelnikau.space-sniffer</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>

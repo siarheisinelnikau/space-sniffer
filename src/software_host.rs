@@ -34,6 +34,8 @@ struct Repaint {
     pass: u64,
     #[cfg(feature = "diagnostics")]
     command: Option<egui::ViewportCommand>,
+    #[cfg(feature = "diagnostics")]
+    input: Option<egui::Event>,
 }
 
 #[derive(Default)]
@@ -71,11 +73,15 @@ struct SoftwareWindow {
 struct SoftwareHost {
     context: egui::Context,
     root: Option<PathBuf>,
+    mailbox: Option<crate::instance::Mailbox>,
+    motion: Option<crate::platform::MotionPreference>,
     window: Option<SoftwareWindow>,
     schedule: FrameSchedule,
     storage: FileStore,
     error: Option<Box<dyn std::error::Error>>,
     trace: Option<FrameTrace>,
+    #[cfg(feature = "diagnostics")]
+    recording: Option<crate::startup_record::Recorder>,
     cleanup: Option<PathBuf>,
     #[cfg(feature = "screenshots")]
     screenshot: Option<PathBuf>,
@@ -135,7 +141,14 @@ impl SoftwareHost {
             window.theme(),
             None,
         );
-        let app = App::new(&self.context, Some(&self.storage), self.root.take());
+        let mailbox = self.mailbox.take().ok_or("GUI mailbox is already in use")?;
+        let motion = self
+            .motion
+            .take()
+            .ok_or("GUI motion preference is already in use")?;
+        let app = App::new(&self.context, Some(&self.storage), self.root.take())
+            .with_mailbox(mailbox)
+            .with_splash(motion);
         self.window = Some(SoftwareWindow {
             app,
             surface,
@@ -321,6 +334,12 @@ impl SoftwareHost {
             }
         }
         let present_started = Instant::now();
+        #[cfg(feature = "diagnostics")]
+        let pixels = self.recording.as_ref().and_then(|recording| {
+            recording
+                .needs_pixels(present_started)
+                .then(|| buffer.to_vec())
+        });
         buffer
             .present()
             .map_err(|error| format!("Could not display the GDI bitmap: {error}"))?;
@@ -334,6 +353,15 @@ impl SoftwareHost {
         if !state.shown && show {
             state.window.set_visible(true);
             state.shown = true;
+        }
+        #[cfg(feature = "diagnostics")]
+        if let Some((recording, pixels)) = self.recording.as_mut().zip(pixels) {
+            recording.presented(
+                Instant::now(),
+                (size.width, size.height),
+                state.app.has_splash(),
+                pixels,
+            );
         }
         if let Some(trace) = &mut self.trace {
             trace.window_state(&state.window);
@@ -409,6 +437,14 @@ impl ApplicationHandler<Repaint> for SoftwareHost {
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, repaint: Repaint) {
         #[cfg(feature = "diagnostics")]
+        if let Some(input) = repaint.input
+            && let Some(state) = &mut self.window
+        {
+            state.input.egui_input_mut().events.push(input);
+            self.schedule.request(Instant::now());
+            return;
+        }
+        #[cfg(feature = "diagnostics")]
         if let Some(command) = repaint.command {
             if let Some(trace) = &mut self.trace {
                 trace.flush();
@@ -477,12 +513,7 @@ struct FileStore {
 
 impl FileStore {
     fn new() -> Self {
-        let path = std::env::var_os("APPDATA")
-            .map(|path| PathBuf::from(path).join("Space Sniffer/data/app.ron"));
-        #[cfg(any(feature = "diagnostics", feature = "screenshots"))]
-        let path = std::env::var_os("SPACE_SNIFFER_TEST_DATA")
-            .map(|path| PathBuf::from(path).join("app.ron"))
-            .or(path);
+        let path = crate::platform::data_directory().map(|directory| directory.join("app.ron"));
         let values = path
             .as_ref()
             .and_then(|path| fs::read_to_string(path).ok())
@@ -641,7 +672,12 @@ impl Drop for FrameTrace {
     }
 }
 
-pub fn run(root: Option<PathBuf>, cleanup: Option<PathBuf>) -> Result<()> {
+pub fn run(
+    root: Option<PathBuf>,
+    cleanup: Option<PathBuf>,
+    mailbox: &std::path::Path,
+    motion: crate::platform::MotionPreference,
+) -> Result<()> {
     #[cfg(feature = "screenshots")]
     if std::env::var_os("EFRAME_SCREENSHOT_TO").is_some() {
         if std::env::var_os("SPACE_SNIFFER_TEST_DATA").is_none() {
@@ -658,7 +694,7 @@ pub fn run(root: Option<PathBuf>, cleanup: Option<PathBuf>) -> Result<()> {
             return Err(format!("Unknown capture theme: {theme}").into());
         }
         if let Ok(view) = std::env::var("SPACE_SNIFFER_SCREENSHOT_VIEW")
-            && !matches!(view.as_str(), "main" | "updates" | "help")
+            && !matches!(view.as_str(), "main" | "updates" | "help" | "settings")
         {
             return Err(format!("Unknown capture view: {view}").into());
         }
@@ -675,17 +711,24 @@ pub fn run(root: Option<PathBuf>, cleanup: Option<PathBuf>) -> Result<()> {
                 pass: info.current_cumulative_pass_nr,
                 #[cfg(feature = "diagnostics")]
                 command: None,
+                #[cfg(feature = "diagnostics")]
+                input: None,
             });
         }
     });
+    let mailbox = crate::instance::Mailbox::watch(mailbox.to_owned(), context.clone())?;
     let mut host = SoftwareHost {
         context,
         root,
+        mailbox: Some(mailbox),
+        motion: Some(motion),
         window: None,
         schedule: Default::default(),
         storage: FileStore::new(),
         error: None,
         trace: FrameTrace::new(),
+        #[cfg(feature = "diagnostics")]
+        recording: crate::startup_record::Recorder::from_env()?,
         cleanup,
         #[cfg(feature = "screenshots")]
         screenshot: std::env::var_os("EFRAME_SCREENSHOT_TO").map(PathBuf::from),
@@ -693,6 +736,10 @@ pub fn run(root: Option<PathBuf>, cleanup: Option<PathBuf>) -> Result<()> {
         capture_frames: 0,
     };
     event_loop.run_app(&mut host)?;
+    #[cfg(feature = "diagnostics")]
+    if let Some(recording) = host.recording.take() {
+        recording.finish()?;
+    }
     if let Some(error) = host.error {
         return Err(error);
     }
@@ -702,6 +749,30 @@ pub fn run(root: Option<PathBuf>, cleanup: Option<PathBuf>) -> Result<()> {
 /// Opt-in bounded native-window checks. Omitted from the normal release build.
 #[cfg(feature = "diagnostics")]
 fn start_smoke_commands(proxy: winit::event_loop::EventLoopProxy<Repaint>) {
+    if let Some(delay) = std::env::var("SPACE_SNIFFER_TEST_SKIP_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|delay| (100..1000).contains(delay))
+    {
+        let proxy = proxy.clone();
+        let _ = std::thread::Builder::new()
+            .name("startup-skip-smoke".into())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_millis(delay));
+                let _ = proxy.send_event(Repaint {
+                    when: Instant::now(),
+                    pass: 0,
+                    command: None,
+                    input: Some(egui::Event::Key {
+                        key: egui::Key::Escape,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }),
+                });
+            });
+    }
     let Some(seconds) = std::env::var("SPACE_SNIFFER_TEST_SECONDS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
@@ -730,6 +801,7 @@ fn start_smoke_commands(proxy: winit::event_loop::EventLoopProxy<Repaint>) {
                         when: Instant::now(),
                         pass: 0,
                         command: Some(command),
+                        input: None,
                     })
                     .is_err()
                 {

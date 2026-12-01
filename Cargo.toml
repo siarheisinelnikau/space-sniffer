@@ -1,6 +1,6 @@
 [package]
 name = "space-sniffer"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A native, open-source disk usage explorer with an interactive treemap"
@@ -8,11 +8,11 @@ license = "GPL-3.0-or-later"
 
 [features]
 diagnostics = []
-screenshots = ["eframe/__screenshot", "dep:image"]
+screenshots = ["eframe/__screenshot"]
 
 [dependencies]
 eframe = { version = "0.33", default-features = false, features = ["default_fonts", "persistence"] }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.15"
 notify = "8.2"
 semver = "1.0"
@@ -31,6 +31,9 @@ winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] 
 
 [target.'cfg(not(target_os = "windows"))'.dependencies]
 eframe = { version = "0.33", default-features = false, features = ["glow", "x11", "wayland"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAccessibility", "NSWorkspace"] }
 
 [profile.release]
 lto = "thin"

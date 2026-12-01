@@ -30,7 +30,7 @@ module.exports = async ({github, context, core, root = process.cwd(), env = proc
   if (notes.length < 100 || !notes.includes(version)) throw new Error('Missing reviewed release notes.');
   const marker = `<!-- space-sniffer-publisher:v1 ${tag} ${commit} -->`;
   const markedNotes = `${notes}\n\n${marker}`;
-  const names = [`SpaceSniffer-${tag}-windows-amd64.exe`, `SpaceSniffer-${tag}-ubuntu-amd64.deb`];
+  const names = [`SpaceSniffer-${tag}.exe`, `SpaceSniffer-${tag}-ubuntu-amd64.deb`];
   const expected = names.map(name => {
     const data = fs.readFileSync(path.join(root, 'release', name));
     if (!data.length) throw new Error(`Empty release asset: ${name}`);

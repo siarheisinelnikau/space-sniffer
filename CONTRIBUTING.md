@@ -63,7 +63,7 @@ Use `main` as both your starting point and your PR base, including for macOS-spe
 
 The release workflow runs on pushed version tags, such as `v0.6.2`. Tag the reviewed commit. Before tagging, update `Cargo.toml` and `Cargo.lock` together, run the checks above, and verify a real GUI scan and the Updates settings on the supported local platform. The tag must exactly match `v` followed by the package version.
 
-Name manual downloads **`SpaceSniffer-vVERSION-windows-amd64.exe`** and **`SpaceSniffer-vVERSION-ubuntu-amd64.deb`**. Include both platform and architecture even when only one architecture is published. `amd64` identifies x86-64 on both platforms; use `arm64` or `i386` for future variants. Cargo's internal executable and Debian package identity remain unchanged. Keep asset names, download references and updater matching consistent.
+Name manual downloads **`SpaceSniffer-vVERSION.exe`** and **`SpaceSniffer-vVERSION-ubuntu-amd64.deb`**. Use architecture suffixes for the Windows executable if a release offers multiple Windows architectures. Keep asset names, download references and updater matching consistent.
 
 Space Sniffer 0.6.1 is the transition release. It recognizes the platform and architecture in the download names and can verify the SHA-256 digest supplied by GitHub for each asset. Later releases publish just the two named downloads. Users on 0.6.0 or earlier who miss the transition can install 0.6.1 or a newer release manually once. Keep the downloads on historical releases available.
 

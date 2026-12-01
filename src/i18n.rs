@@ -188,7 +188,7 @@ impl Theme {
                 background: Color32::from_rgb(17, 22, 32),
                 panel: Color32::from_rgb(23, 30, 42),
                 muted: Color32::from_rgb(156, 171, 192),
-                accent: Color32::from_rgb(100, 207, 187),
+                accent: Color32::from_rgb(159, 174, 226),
                 on_accent: Color32::from_rgb(17, 22, 32),
                 error: Color32::from_rgb(255, 151, 151),
             },
@@ -196,7 +196,7 @@ impl Theme {
                 background: Color32::from_rgb(244, 247, 250),
                 panel: Color32::from_rgb(255, 255, 255),
                 muted: Color32::from_rgb(77, 94, 116),
-                accent: Color32::from_rgb(0, 105, 90),
+                accent: Color32::from_rgb(66, 82, 143),
                 on_accent: Color32::WHITE,
                 error: Color32::from_rgb(171, 37, 46),
             },
@@ -217,8 +217,8 @@ impl Theme {
         visuals.window_fill = palette.panel;
         visuals.extreme_bg_color = palette.background;
         visuals.selection.bg_fill = match self {
-            Self::Light => Color32::from_rgb(188, 226, 218),
-            Self::Dark => Color32::from_rgb(41, 90, 90),
+            Self::Light => Color32::from_rgb(209, 219, 247),
+            Self::Dark => Color32::from_rgb(59, 71, 116),
         };
         visuals.hyperlink_color = palette.accent;
         visuals.error_fg_color = palette.error;
@@ -226,11 +226,22 @@ impl Theme {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Preferences {
     pub language: Language,
     pub theme: Theme,
+    pub show_splash_on_launch: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            language: Language::default(),
+            theme: Theme::default(),
+            show_splash_on_launch: true,
+        }
+    }
 }
 
 impl Preferences {
@@ -264,6 +275,10 @@ macro_rules! messages {
 
 messages! {
     ("Language", "Язык", "Langue", "Sprache", "Idioma", "Lingua"),
+    ("Settings", "Настройки", "Paramètres", "Einstellungen", "Configuración", "Impostazioni"),
+    ("Show splash screen on launch", "Показывать заставку при запуске", "Afficher l’écran de démarrage au lancement", "Startbildschirm beim Öffnen anzeigen", "Mostrar la pantalla de inicio al abrir", "Mostra la schermata all’avvio"),
+    ("Disk usage explorer", "Анализ занятого места", "Explorateur d’espace disque", "Speicherplatz analysieren", "Explorador de espacio en disco", "Esplora lo spazio su disco"),
+    ("Skip", "Пропустить", "Passer", "Überspringen", "Omitir", "Salta"),
     ("Theme", "Тема", "Thème", "Design", "Tema", "Tema"),
     ("Light", "Светлая", "Clair", "Hell", "Claro", "Chiaro"),
     ("Dark", "Тёмная", "Sombre", "Dunkel", "Oscuro", "Scuro"),
@@ -464,9 +479,19 @@ mod tests {
         let mut storage = MemoryStorage::default();
         eframe::set_value(&mut storage, "check-for-updates-on-startup", &false);
         assert_eq!(Preferences::load(Some(&storage)), Preferences::default());
+        eframe::Storage::set_string(
+            &mut storage,
+            Preferences::STORAGE_KEY,
+            "(language:italian,theme:light)".into(),
+        );
+        let migrated = Preferences::load(Some(&storage));
+        assert_eq!(migrated.language, Language::Italian);
+        assert_eq!(migrated.theme, Theme::Light);
+        assert!(migrated.show_splash_on_launch);
         let preferences = Preferences {
             language: Language::Italian,
             theme: Theme::Light,
+            show_splash_on_launch: false,
         };
         preferences.save(&mut storage);
         assert_eq!(Preferences::load(Some(&storage)), preferences);

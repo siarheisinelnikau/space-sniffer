@@ -1,9 +1,11 @@
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
 };
+#[cfg(any(test, feature = "screenshots"))]
+use space_sniffer::i18n::{Language, Theme};
 use space_sniffer::{
     export, format_bytes,
-    i18n::{Language, Preferences, Theme},
+    i18n::Preferences,
     live::{self, Change, LiveEvent, LiveHandle},
     live_tree::{FilterJob, LiveTree},
     model::{EntryKind, Node, ScanStats, ScanTree},
@@ -16,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn capture_requested() -> bool {
+pub(crate) fn capture_requested() -> bool {
     cfg!(feature = "screenshots")
         && (std::env::var_os("EFRAME_SCREENSHOT_TO").is_some()
             || std::env::var_os("SPACE_SNIFFER_CAPTURE_TO").is_some())
@@ -70,6 +72,9 @@ fn capture_gpu_frame(ctx: &egui::Context) {
 
 pub struct App {
     preferences: Preferences,
+    mailbox: Option<crate::instance::Mailbox>,
+    splash: Option<crate::splash::Splash>,
+    settings_open: bool,
     updates_ui: crate::app_updates::Updates,
     ctx: egui::Context,
     model: LiveTree,
@@ -110,6 +115,26 @@ pub struct App {
 }
 
 impl App {
+    pub(crate) fn with_mailbox(mut self, mailbox: crate::instance::Mailbox) -> Self {
+        self.mailbox = Some(mailbox);
+        self
+    }
+
+    pub(crate) fn with_splash(mut self, motion: crate::platform::MotionPreference) -> Self {
+        if self.preferences.show_splash_on_launch
+            && !capture_requested()
+            && motion.allows_animation()
+        {
+            self.splash = Some(crate::splash::Splash::load(&self.ctx));
+        }
+        self
+    }
+
+    #[cfg(all(feature = "diagnostics", target_os = "windows"))]
+    pub(crate) fn has_splash(&self) -> bool {
+        self.splash.is_some()
+    }
+
     pub fn new(
         ctx: &egui::Context,
         storage: Option<&dyn eframe::Storage>,
@@ -160,18 +185,19 @@ impl App {
         if !isolated && !capture {
             app.updates_ui.startup(ctx);
         }
-        if let Some(path) = path {
-            app.begin_scan(path);
+        match path {
+            Some(path) => app.begin_scan(path),
+            None => app.refresh_volumes(None),
         }
         // Development-only capture waits for real scan data before eframe's
         // settled-frame screenshot. Normal builds never block startup here.
         #[cfg(feature = "screenshots")]
-        if capture_requested() && app.loading {
+        if capture_requested() {
             let deadline = Instant::now() + Duration::from_secs(30);
-            while app.loading && Instant::now() < deadline {
+            while (app.loading || app.volume_refresh.is_some()) && Instant::now() < deadline {
                 app.poll_volumes();
                 app.poll_live();
-                if app.loading {
+                if app.loading || app.volume_refresh.is_some() {
                     std::thread::sleep(Duration::from_millis(5));
                 }
             }
@@ -180,6 +206,7 @@ impl App {
         match std::env::var("SPACE_SNIFFER_SCREENSHOT_VIEW").as_deref() {
             Ok("updates") => app.updates_ui.open = true,
             Ok("help") => app.help = true,
+            Ok("settings") => app.settings_open = true,
             Ok("volumes") => app.color_by_volume = true,
             _ => {}
         }
@@ -202,6 +229,9 @@ impl App {
         };
         Self {
             preferences: Preferences::default(),
+            mailbox: None,
+            splash: None,
+            settings_open: false,
             updates_ui: crate::app_updates::Updates::default(),
             ctx,
             model: LiveTree::new(tree),
@@ -228,13 +258,13 @@ impl App {
             depth: 4,
             classic: false,
             color_by_volume: false,
-            volumes: crate::platform::volumes::discover(),
+            volumes: crate::platform::volumes::Volumes::new(Vec::new()),
             volume_refresh: None,
             help: false,
             revision: 0,
             map_revision: 0,
             updates: 0,
-            drives: crate::platform::roots(),
+            drives: Vec::new(),
             map_cache: None,
             list_cache: None,
             filter_job: None,
@@ -255,7 +285,7 @@ impl App {
             self.forward.clear();
         }
         self.path = path.to_string_lossy().into_owned();
-        self.refresh_volumes(&path);
+        self.refresh_volumes(Some(&path));
         let ctx = self.ctx.clone();
         self.live = Some(live::start_live_with_wake(path, move || {
             // egui's zero-delay request adds a second settling frame. A queued
@@ -273,8 +303,8 @@ impl App {
         self.ctx.request_repaint();
     }
 
-    fn refresh_volumes(&mut self, root: &Path) {
-        let root = root.to_path_buf();
+    fn refresh_volumes(&mut self, root: Option<&Path>) {
+        let root = root.map(Path::to_path_buf);
         let ctx = self.ctx.clone();
         let (sender, receiver) = std::sync::mpsc::channel();
         // Canonicalizing a selected root can touch a disconnected network
@@ -284,7 +314,9 @@ impl App {
             .spawn(move || {
                 let drives = crate::platform::roots();
                 let mut volumes = crate::platform::volumes::discover();
-                volumes.set_root(&root);
+                if let Some(root) = root {
+                    volumes.set_root(&root);
+                }
                 if sender.send(VolumeSnapshot { drives, volumes }).is_ok() {
                     ctx.request_repaint_after(Duration::from_millis(1));
                 }
@@ -794,41 +826,8 @@ impl App {
                     .show(ui, |ui| {
                         ui.label(RichText::new("SPACE / SNIFFER").size(17.0).strong());
                         self.updates_ui.button(ui, language);
-                        ui.add_space(6.0);
-                        ui.label(language.text("Language"));
-                        let old_language = self.preferences.language;
-                        egui::ComboBox::from_id_salt("interface_language")
-                            .width(ui.available_width())
-                            .selected_text(self.preferences.language.name())
-                            .show_ui(ui, |ui| {
-                                for choice in Language::ALL {
-                                    ui.selectable_value(
-                                        &mut self.preferences.language,
-                                        choice,
-                                        choice.name(),
-                                    );
-                                }
-                            });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(language.text("Theme"));
-                            let old_theme = self.preferences.theme;
-                            ui.selectable_value(
-                                &mut self.preferences.theme,
-                                Theme::Light,
-                                language.text("Light"),
-                            );
-                            ui.selectable_value(
-                                &mut self.preferences.theme,
-                                Theme::Dark,
-                                language.text("Dark"),
-                            );
-                            if self.preferences.theme != old_theme {
-                                self.preferences.theme.apply(ctx);
-                                ctx.request_repaint();
-                            }
-                        });
-                        if self.preferences.language != old_language {
-                            ctx.request_repaint();
+                        if ui.small_button(language.text("Settings")).clicked() {
+                            self.settings_open = true;
                         }
                         ui.separator();
                         ui.add_space(6.0);
@@ -861,7 +860,8 @@ impl App {
                             }
                         });
                         if ui.small_button(language.text("Refresh drives")).clicked() {
-                            self.refresh_volumes(&PathBuf::from(&self.path));
+                            let root = PathBuf::from(&self.path);
+                            self.refresh_volumes(Some(&root));
                         }
                         ui.label(
                             RichText::new(language.text("ROOT PATH"))
@@ -1666,6 +1666,18 @@ impl App {
 
     /// Apply bounded background work even when the native window is minimized.
     pub fn tick(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|input| input.viewport().close_requested())
+            && let Some(mailbox) = &self.mailbox
+        {
+            for (request, root) in mailbox.receive() {
+                if let Some(root) = root {
+                    self.begin_scan(root);
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                let _ = std::fs::remove_file(request);
+            }
+        }
         self.poll_volumes();
         self.updates_ui.poll(ctx);
         self.poll_live();
@@ -1682,9 +1694,28 @@ impl App {
     }
 
     pub fn draw(&mut self, ctx: &egui::Context) {
+        self.tick(ctx);
+        if let Some(mut splash) = self.splash.take()
+            && let Some(frame) = splash.frame(ctx)
+        {
+            if crate::splash::Splash::skip_requested(ctx) {
+                splash.paint(ctx, frame, self.preferences.language);
+                ctx.request_repaint();
+                return;
+            }
+            if frame.shows_workspace() {
+                self.draw_workspace(ctx);
+            }
+            splash.paint(ctx, frame, self.preferences.language);
+            self.splash = Some(splash);
+            return;
+        }
+        self.draw_workspace(ctx);
+    }
+
+    fn draw_workspace(&mut self, ctx: &egui::Context) {
         let language = self.preferences.language;
         let palette = self.preferences.theme.palette();
-        self.tick(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
             self.choose_folder();
         }
@@ -1759,6 +1790,7 @@ impl App {
                 .then(|| self.model.tree.nodes[self.model.tree.root].path.clone());
             self.updates_ui.restart(ctx, root.as_deref());
         }
+        crate::settings::show(ctx, &mut self.settings_open, &mut self.preferences);
     }
 }
 
@@ -2084,7 +2116,7 @@ mod tests {
             eframe::get_value::<bool>(&storage, "check-for-updates-on-startup"),
             Some(false)
         );
-        app.refresh_volumes(&PathBuf::from(&app.path));
+        app.refresh_volumes(Some(Path::new(&app.path.clone())));
         assert!(app.map_cache.is_none());
     }
 
@@ -2094,7 +2126,11 @@ mod tests {
             for theme in [Theme::Light, Theme::Dark] {
                 let ctx = egui::Context::default();
                 let mut app = App::empty(ctx.clone());
-                app.preferences = Preferences { language, theme };
+                app.preferences = Preferences {
+                    language,
+                    theme,
+                    ..Preferences::default()
+                };
                 theme.apply(&ctx);
                 let mut delay = Duration::ZERO;
                 for frame in 0..12 {

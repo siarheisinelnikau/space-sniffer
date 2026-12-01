@@ -7,10 +7,12 @@ Space Sniffer 0.4 is a native Rust disk explorer with a progressively populated 
 | Module | Responsibility |
 | --- | --- |
 | `src/main.rs` | GUI/CLI arguments and native window startup |
+| `src/instance.rs` | Per-user GUI ownership and event-driven open requests from later launches |
 | `src/app.rs` | Sidebar, live events, navigation, cached geometry, filtering, drawing, and reveal commands |
+| `src/settings.rs`, `src/splash.rs` | Appearance and startup settings, and the finite startup scene |
 | `src/app_updates.rs` | Update window, background-worker lifecycle, progress, cancellation, and restart |
 | `src/software_host.rs` | Windows input/DPI integration, reactive frame scheduling, CPU rasterization, GDI presentation, compatible settings storage, and optional render diagnostics |
-| `src/platform/` | Isolated Windows/macOS/Unix adapters for root shortcuts, file-manager reveal, and console attachment |
+| `src/platform/` | Windows/macOS/Unix adapters for motion preferences, root shortcuts, file-manager reveal, and console attachment |
 | `src/platform/volumes.rs`, `linux.rs` | Shared mount lookup and tile ownership, with a Linux desktop adapter |
 | `src/linux_mounts.rs`, `scan_scope.rs` | Shared Linux mount parsing and scan/watch exclusions; other platforms retain their traversal policy |
 | `src/lib.rs` | Core library exports and binary-unit byte formatting |
