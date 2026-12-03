@@ -72,6 +72,7 @@ fn capture_gpu_frame(ctx: &egui::Context) {
 
 pub struct App {
     preferences: Preferences,
+    #[cfg(not(target_os = "windows"))]
     mailbox: Option<crate::instance::Mailbox>,
     splash: Option<crate::splash::Splash>,
     settings_open: bool,
@@ -115,22 +116,41 @@ pub struct App {
 }
 
 impl App {
+    #[cfg(not(target_os = "windows"))]
     pub(crate) fn with_mailbox(mut self, mailbox: crate::instance::Mailbox) -> Self {
         self.mailbox = Some(mailbox);
         self
     }
 
     pub(crate) fn with_splash(mut self, motion: crate::platform::MotionPreference) -> Self {
-        if self.preferences.show_splash_on_launch
+        self.start_splash(&motion);
+        self
+    }
+
+    pub(crate) fn start_splash(&mut self, motion: &crate::platform::MotionPreference) -> bool {
+        if self.splash.is_none()
+            && self.preferences.show_splash_on_launch
             && !capture_requested()
             && motion.allows_animation()
         {
             self.splash = Some(crate::splash::Splash::load(&self.ctx));
+            return true;
         }
-        self
+        false
     }
 
-    #[cfg(all(feature = "diagnostics", target_os = "windows"))]
+    #[cfg(target_os = "windows")]
+    pub(crate) fn dismiss_splash(&mut self) {
+        self.splash = None;
+    }
+
+    pub(crate) fn splash_presented(&mut self, now: Instant) {
+        if let Some(splash) = &mut self.splash {
+            splash.presented(now);
+        }
+    }
+
+    #[cfg(all(target_os = "windows", feature = "diagnostics"))]
     pub(crate) fn has_splash(&self) -> bool {
         self.splash.is_some()
     }
@@ -229,6 +249,7 @@ impl App {
         };
         Self {
             preferences: Preferences::default(),
+            #[cfg(not(target_os = "windows"))]
             mailbox: None,
             splash: None,
             settings_open: false,
@@ -272,7 +293,7 @@ impl App {
         }
     }
 
-    fn begin_scan(&mut self, path: PathBuf) {
+    pub(crate) fn begin_scan(&mut self, path: PathBuf) {
         self.stop();
         let same_root = self.loaded
             && std::path::absolute(&path).ok().as_deref()
@@ -1666,6 +1687,7 @@ impl App {
 
     /// Apply bounded background work even when the native window is minimized.
     pub fn tick(&mut self, ctx: &egui::Context) {
+        #[cfg(not(target_os = "windows"))]
         if !ctx.input(|input| input.viewport().close_requested())
             && let Some(mailbox) = &self.mailbox
         {
@@ -1695,18 +1717,22 @@ impl App {
 
     pub fn draw(&mut self, ctx: &egui::Context) {
         self.tick(ctx);
-        if let Some(mut splash) = self.splash.take()
+        // eframe owns presentation on these platforms. Windows starts the clock
+        // after the native host's first successful visible present.
+        #[cfg(not(target_os = "windows"))]
+        self.splash_presented(Instant::now());
+        if let Some(splash) = self.splash.take()
             && let Some(frame) = splash.frame(ctx)
         {
             if crate::splash::Splash::skip_requested(ctx) {
-                splash.paint(ctx, frame, self.preferences.language);
+                splash.paint(ctx, frame, self.preferences);
                 ctx.request_repaint();
                 return;
             }
             if frame.shows_workspace() {
                 self.draw_workspace(ctx);
             }
-            splash.paint(ctx, frame, self.preferences.language);
+            splash.paint(ctx, frame, self.preferences);
             self.splash = Some(splash);
             return;
         }

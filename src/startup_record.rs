@@ -11,7 +11,8 @@ use std::{
 
 // Longer than the normal splash and its transition into the workspace.
 const RECORD_FOR: Duration = Duration::from_secs(3);
-const MAX_FRAMES: usize = 96;
+// Allow up to three seconds at the Windows host's 60 Hz render limit.
+const MAX_FRAMES: usize = 180;
 
 #[derive(Serialize)]
 struct Metadata {
@@ -28,6 +29,7 @@ struct Frame {
 
 pub(crate) struct Recorder {
     start: Option<Instant>,
+    armed: bool,
     sender: Option<mpsc::SyncSender<Frame>>,
     writer: Option<thread::JoinHandle<io::Result<()>>>,
 }
@@ -58,14 +60,21 @@ impl Recorder {
             })?;
         Ok(Some(Self {
             start: None,
+            armed: std::env::var_os("SPACE_SNIFFER_TEST_RECORD_OPEN").is_none(),
             sender: Some(sender),
             writer: Some(writer),
         }))
     }
 
+    pub(crate) fn open_requested(&mut self) {
+        self.armed = true;
+    }
+
     pub(crate) fn needs_pixels(&self, now: Instant) -> bool {
-        self.start
-            .is_none_or(|start| now.duration_since(start) < RECORD_FOR)
+        self.armed
+            && self
+                .start
+                .is_none_or(|start| now.duration_since(start) < RECORD_FOR)
     }
 
     pub(crate) fn presented(

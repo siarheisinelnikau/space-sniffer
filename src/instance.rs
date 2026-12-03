@@ -1,6 +1,5 @@
 //! Owns the GUI instance before it can read or write shared application state.
 
-use eframe::egui;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
     ffi::OsString,
@@ -89,7 +88,10 @@ pub(crate) struct Mailbox {
 }
 
 impl Mailbox {
-    pub(crate) fn watch(directory: PathBuf, ctx: egui::Context) -> notify::Result<Self> {
+    pub(crate) fn watch(
+        directory: PathBuf,
+        on_open: impl Fn() + Send + 'static,
+    ) -> notify::Result<Self> {
         let pending = Arc::new(AtomicBool::new(true));
         let wake = pending.clone();
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
@@ -98,9 +100,9 @@ impl Mailbox {
                     event.kind,
                     EventKind::Create(_) | EventKind::Modify(_) | EventKind::Any
                 ) && event.paths.iter().any(|path| is_request(path))
-            }) {
-                wake.store(true, Ordering::Release);
-                ctx.request_repaint_after(Duration::from_millis(1));
+            }) && !wake.swap(true, Ordering::AcqRel)
+            {
+                on_open();
             }
         })?;
         watcher.watch(&directory, RecursiveMode::NonRecursive)?;

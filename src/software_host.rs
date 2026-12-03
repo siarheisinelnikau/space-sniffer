@@ -1,7 +1,7 @@
 //! Windows CPU rasterization and GDI presentation; no OpenGL or DirectX context.
 // Native host integration adapted from Internet Uptime Monitor (MIT).
 // Portions copyright (c) 2026 siarheisinelnikau; see LICENSE.
-use crate::app::App;
+use crate::{app::App, platform::window_placement::Placement};
 use eframe::{Storage, egui};
 use egui_software_backend::{BufferMutRef, ColorFieldOrder, EguiSoftwareRender};
 use std::{
@@ -29,13 +29,16 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 // Coalesce scan/input bursts rather than letting CPU rasterization monopolize a core.
 const FRAME_INTERVAL: Duration = Duration::from_micros(16_667);
 
-struct Repaint {
-    when: Instant,
-    pass: u64,
+enum HostEvent {
+    Repaint {
+        when: Instant,
+        pass: u64,
+    },
+    OpenRequested,
     #[cfg(feature = "diagnostics")]
-    command: Option<egui::ViewportCommand>,
+    Command(egui::ViewportCommand),
     #[cfg(feature = "diagnostics")]
-    input: Option<egui::Event>,
+    Input(egui::Event),
 }
 
 #[derive(Default)]
@@ -59,6 +62,7 @@ impl FrameSchedule {
 
 struct SoftwareWindow {
     app: App,
+    placement: Placement,
     surface: softbuffer::Surface<OwnedDisplayHandle, Arc<Window>>,
     _context: softbuffer::Context<OwnedDisplayHandle>,
     window: Arc<Window>,
@@ -73,7 +77,7 @@ struct SoftwareWindow {
 struct SoftwareHost {
     context: egui::Context,
     root: Option<PathBuf>,
-    mailbox: Option<crate::instance::Mailbox>,
+    mailbox: crate::instance::Mailbox,
     motion: Option<crate::platform::MotionPreference>,
     window: Option<SoftwareWindow>,
     schedule: FrameSchedule,
@@ -94,35 +98,20 @@ impl SoftwareHost {
         if let Some(memory) = eframe::get_value::<egui::Memory>(&self.storage, "egui") {
             self.context.memory_mut(|current| *current = memory);
         }
-        let mut builder = egui::ViewportBuilder::default()
+        let builder = egui::ViewportBuilder::default()
             .with_title("Space Sniffer")
             .with_inner_size([1280.0, 760.0])
             .with_min_inner_size([800.0, 520.0])
             .with_icon(crate::app_icon())
             .with_visible(false);
-        if let Some(mut settings) =
-            eframe::get_value::<egui_winit::WindowSettings>(&self.storage, "window")
-        {
-            let largest = event_loop
-                .available_monitors()
-                .map(|monitor| {
-                    let size = monitor.size().to_logical::<f32>(monitor.scale_factor());
-                    egui::vec2(size.width, size.height)
-                })
-                .fold(egui::vec2(800.0, 520.0), |a, b| a.max(b));
-            settings.clamp_size_to_sane_values(largest);
-            settings.clamp_position_to_monitors(self.context.zoom_factor(), event_loop);
-            builder = settings.initialize_viewport_builder(
-                self.context.zoom_factor(),
-                event_loop,
-                builder,
-            );
-        }
         let window = Arc::new(egui_winit::create_window(
             &self.context,
             event_loop,
             &builder,
         )?);
+        let mut placement: Placement =
+            eframe::get_value(&self.storage, "window").unwrap_or_default();
+        placement.restore(&window, event_loop, self.context.zoom_factor());
         let icon = crate::app_icon();
         window.set_taskbar_icon(Some(winit::window::Icon::from_rgba(
             icon.rgba,
@@ -141,16 +130,15 @@ impl SoftwareHost {
             window.theme(),
             None,
         );
-        let mailbox = self.mailbox.take().ok_or("GUI mailbox is already in use")?;
         let motion = self
             .motion
             .take()
             .ok_or("GUI motion preference is already in use")?;
-        let app = App::new(&self.context, Some(&self.storage), self.root.take())
-            .with_mailbox(mailbox)
-            .with_splash(motion);
+        let app =
+            App::new(&self.context, Some(&self.storage), self.root.take()).with_splash(motion);
         self.window = Some(SoftwareWindow {
             app,
+            placement,
             surface,
             _context: context,
             window,
@@ -161,8 +149,56 @@ impl SoftwareHost {
             has_frame: false,
             shown: false,
         });
+        self.accept_open_requests();
         self.schedule.request(Instant::now());
         Ok(())
+    }
+
+    fn accept_open_requests(&mut self) {
+        let Some(state) = &mut self.window else {
+            return;
+        };
+        if state.info.close_requested() {
+            return;
+        }
+        let mut requests = self.mailbox.receive().peekable();
+        if requests.peek().is_none() {
+            return;
+        }
+
+        // Read the native state before showing or focusing. Ordinary focus or
+        // resize events never come through this handler.
+        let hidden = state.shown && state.window.is_visible() == Some(false);
+        let minimized = state.window.is_minimized() == Some(true);
+        if hidden || minimized {
+            state.app.dismiss_splash();
+            if state
+                .app
+                .start_splash(&crate::platform::MotionPreference::read())
+            {
+                state.has_frame = false;
+            }
+        }
+        #[cfg(feature = "diagnostics")]
+        if let Some(recording) = &mut self.recording {
+            recording.open_requested();
+        }
+        if hidden {
+            state.window.set_visible(true);
+        }
+        if minimized {
+            state.window.set_minimized(false);
+        }
+        if state.shown {
+            crate::platform::request_foreground(&state.window);
+        }
+        for (request, root) in requests {
+            if let Some(root) = root {
+                state.app.begin_scan(root);
+            }
+            let _ = fs::remove_file(request);
+        }
+        self.schedule.request(Instant::now());
     }
 
     fn draw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
@@ -182,13 +218,16 @@ impl SoftwareHost {
             .viewports
             .insert(egui::ViewportId::ROOT, state.info.clone());
         state.info.events.clear();
-        let hidden = state.shown && !state.window.is_visible().unwrap_or(true);
-        let minimized = state.window.is_minimized() == Some(true);
+        let collapsed = (state.shown && state.window.is_visible() == Some(false))
+            || state.window.is_minimized() == Some(true);
         if let Some(trace) = &self.trace {
             trace.window_state(&state.window);
         }
+        if collapsed {
+            state.app.dismiss_splash();
+        }
         let mut output = self.context.run(input, |ctx| {
-            if hidden || minimized {
+            if collapsed {
                 state.app.tick(ctx);
             } else {
                 state.app.draw(ctx);
@@ -255,6 +294,11 @@ impl SoftwareHost {
         }
         if hidden || minimized || size.width == 0 || size.height == 0 {
             self.schedule.next = None;
+            return Ok(());
+        }
+        if collapsed {
+            // A viewport command restored the window after we skipped layout.
+            self.schedule.request(Instant::now());
             return Ok(());
         }
         let raster_started = Instant::now();
@@ -333,6 +377,18 @@ impl SoftwareHost {
                 event_loop.exit();
             }
         }
+        let show = !event_loop.exiting();
+        #[cfg(feature = "screenshots")]
+        let show = show && self.screenshot.is_none();
+        if !state.shown && show {
+            // The first complete bitmap is ready. Make the native window
+            // visible before its first GDI blit and start the scene after it.
+            state.window.set_visible(true);
+            state.shown = true;
+            state
+                .placement
+                .remember(&state.window, self.context.zoom_factor());
+        }
         let present_started = Instant::now();
         #[cfg(feature = "diagnostics")]
         let pixels = self.recording.as_ref().and_then(|recording| {
@@ -343,21 +399,18 @@ impl SoftwareHost {
         buffer
             .present()
             .map_err(|error| format!("Could not display the GDI bitmap: {error}"))?;
+        let presented_at = Instant::now();
         state.has_frame = true;
+        if state.window.is_visible() == Some(true) && state.window.is_minimized() == Some(false) {
+            state.app.splash_presented(presented_at);
+        }
         if let Some(directory) = self.cleanup.take() {
             space_sniffer::updater::cleanup(directory);
-        }
-        let show = !event_loop.exiting();
-        #[cfg(feature = "screenshots")]
-        let show = show && self.screenshot.is_none();
-        if !state.shown && show {
-            state.window.set_visible(true);
-            state.shown = true;
         }
         #[cfg(feature = "diagnostics")]
         if let Some((recording, pixels)) = self.recording.as_mut().zip(pixels) {
             recording.presented(
-                Instant::now(),
+                presented_at,
                 (size.width, size.height),
                 state.app.has_splash(),
                 pixels,
@@ -381,7 +434,7 @@ impl SoftwareHost {
     }
 }
 
-impl ApplicationHandler<Repaint> for SoftwareHost {
+impl ApplicationHandler<HostEvent> for SoftwareHost {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none()
             && let Err(error) = self.initialize(event_loop)
@@ -402,6 +455,16 @@ impl ApplicationHandler<Repaint> for SoftwareHost {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
         ) {
             state.has_frame = false;
+        }
+        if matches!(
+            event,
+            WindowEvent::Moved(_)
+                | WindowEvent::Resized(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+        ) {
+            state
+                .placement
+                .remember(&state.window, self.context.zoom_factor());
         }
         if matches!(event, WindowEvent::RedrawRequested) && state.has_frame {
             // OS expose events reuse the retained bitmap; they do not create a UI loop.
@@ -435,27 +498,31 @@ impl ApplicationHandler<Repaint> for SoftwareHost {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, repaint: Repaint) {
-        #[cfg(feature = "diagnostics")]
-        if let Some(input) = repaint.input
-            && let Some(state) = &mut self.window
-        {
-            state.input.egui_input_mut().events.push(input);
-            self.schedule.request(Instant::now());
-            return;
-        }
-        #[cfg(feature = "diagnostics")]
-        if let Some(command) = repaint.command {
-            if let Some(trace) = &mut self.trace {
-                trace.flush();
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: HostEvent) {
+        match event {
+            HostEvent::OpenRequested if !event_loop.exiting() => self.accept_open_requests(),
+            HostEvent::OpenRequested => {}
+            HostEvent::Repaint { when, pass } => {
+                let current = self.context.cumulative_pass_nr();
+                if current == pass || current == pass.saturating_add(1) {
+                    self.schedule.request(when);
+                }
             }
-            self.context.send_viewport_cmd(command);
-            self.schedule.request(Instant::now());
-            return;
-        }
-        let pass = self.context.cumulative_pass_nr();
-        if pass == repaint.pass || pass == repaint.pass.saturating_add(1) {
-            self.schedule.request(repaint.when);
+            #[cfg(feature = "diagnostics")]
+            HostEvent::Command(command) => {
+                if let Some(trace) = &mut self.trace {
+                    trace.flush();
+                }
+                self.context.send_viewport_cmd(command);
+                self.schedule.request(Instant::now());
+            }
+            #[cfg(feature = "diagnostics")]
+            HostEvent::Input(input) => {
+                if let Some(state) = &mut self.window {
+                    state.input.egui_input_mut().events.push(input);
+                    self.schedule.request(Instant::now());
+                }
+            }
         }
     }
 
@@ -488,15 +555,14 @@ impl ApplicationHandler<Repaint> for SoftwareHost {
             self.window = None;
             return;
         }
-        if let Some(state) = &self.window {
+        if let Some(state) = &mut self.window {
             state.app.save(&mut self.storage);
             self.context
                 .memory(|memory| eframe::set_value(&mut self.storage, "egui", memory));
-            eframe::set_value(
-                &mut self.storage,
-                "window",
-                &egui_winit::WindowSettings::from_window(self.context.zoom_factor(), &state.window),
-            );
+            state
+                .placement
+                .remember(&state.window, self.context.zoom_factor());
+            eframe::set_value(&mut self.storage, "window", &state.placement);
         }
         self.storage.flush();
         // App::drop requests scan/watcher cancellation before native resources disappear.
@@ -699,28 +765,27 @@ pub fn run(
             return Err(format!("Unknown capture view: {view}").into());
         }
     }
-    let event_loop = EventLoop::<Repaint>::with_user_event().build()?;
+    let event_loop = EventLoop::<HostEvent>::with_user_event().build()?;
     let context = egui::Context::default();
     let proxy = event_loop.create_proxy();
     #[cfg(feature = "diagnostics")]
     start_smoke_commands(proxy.clone());
+    let open_proxy = proxy.clone();
+    let mailbox = crate::instance::Mailbox::watch(mailbox.to_owned(), move || {
+        let _ = open_proxy.send_event(HostEvent::OpenRequested);
+    })?;
     context.set_request_repaint_callback(move |info| {
         if let Some(when) = Instant::now().checked_add(info.delay) {
-            let _ = proxy.send_event(Repaint {
+            let _ = proxy.send_event(HostEvent::Repaint {
                 when,
                 pass: info.current_cumulative_pass_nr,
-                #[cfg(feature = "diagnostics")]
-                command: None,
-                #[cfg(feature = "diagnostics")]
-                input: None,
             });
         }
     });
-    let mailbox = crate::instance::Mailbox::watch(mailbox.to_owned(), context.clone())?;
     let mut host = SoftwareHost {
         context,
         root,
-        mailbox: Some(mailbox),
+        mailbox,
         motion: Some(motion),
         window: None,
         schedule: Default::default(),
@@ -748,7 +813,7 @@ pub fn run(
 
 /// Opt-in bounded native-window checks. Omitted from the normal release build.
 #[cfg(feature = "diagnostics")]
-fn start_smoke_commands(proxy: winit::event_loop::EventLoopProxy<Repaint>) {
+fn start_smoke_commands(proxy: winit::event_loop::EventLoopProxy<HostEvent>) {
     if let Some(delay) = std::env::var("SPACE_SNIFFER_TEST_SKIP_MS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
@@ -759,18 +824,13 @@ fn start_smoke_commands(proxy: winit::event_loop::EventLoopProxy<Repaint>) {
             .name("startup-skip-smoke".into())
             .spawn(move || {
                 std::thread::sleep(Duration::from_millis(delay));
-                let _ = proxy.send_event(Repaint {
-                    when: Instant::now(),
-                    pass: 0,
-                    command: None,
-                    input: Some(egui::Event::Key {
-                        key: egui::Key::Escape,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers::NONE,
-                    }),
-                });
+                let _ = proxy.send_event(HostEvent::Input(egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }));
             });
     }
     let Some(seconds) = std::env::var("SPACE_SNIFFER_TEST_SECONDS")
@@ -781,30 +841,54 @@ fn start_smoke_commands(proxy: winit::event_loop::EventLoopProxy<Repaint>) {
         return;
     };
     let minimize = std::env::var_os("SPACE_SNIFFER_TEST_MINIMIZE").is_some();
+    let hide = std::env::var_os("SPACE_SNIFFER_TEST_HIDE").is_some();
+    let keep_collapsed = std::env::var_os("SPACE_SNIFFER_TEST_KEEP_COLLAPSED").is_some();
+    let placement = std::env::var("SPACE_SNIFFER_TEST_PLACE")
+        .ok()
+        .and_then(|value| {
+            let numbers = value
+                .split(',')
+                .map(str::parse::<i32>)
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .ok()?;
+            let [x, y, width, height]: [i32; 4] = numbers.try_into().ok()?;
+            Some((
+                egui::ViewportCommand::OuterPosition(egui::pos2(x as f32, y as f32)),
+                egui::ViewportCommand::InnerSize(egui::vec2(width as f32, height as f32)),
+            ))
+        });
     let _ = std::thread::Builder::new()
         .name("render-smoke".into())
         .spawn(move || {
-            let commands = if minimize {
-                vec![
-                    (seconds / 3, egui::ViewportCommand::Minimized(true)),
-                    (seconds * 2 / 3, egui::ViewportCommand::Minimized(false)),
-                    (seconds, egui::ViewportCommand::Close),
-                ]
+            let collapse = if hide {
+                Some((
+                    egui::ViewportCommand::Visible(false),
+                    egui::ViewportCommand::Visible(true),
+                ))
+            } else if minimize {
+                Some((
+                    egui::ViewportCommand::Minimized(true),
+                    egui::ViewportCommand::Minimized(false),
+                ))
             } else {
-                vec![(seconds, egui::ViewportCommand::Close)]
+                None
             };
+            let mut commands = Vec::new();
+            if let Some((position, size)) = placement {
+                commands.extend([(1, position), (1, size)]);
+            }
+            if let Some((collapse, restore)) = collapse {
+                commands.push((seconds / 3, collapse));
+                if !keep_collapsed {
+                    commands.push((seconds * 2 / 3, restore));
+                }
+            }
+            commands.push((seconds, egui::ViewportCommand::Close));
+            commands.sort_by_key(|(second, _)| *second);
             let start = Instant::now();
             for (second, command) in commands {
                 std::thread::sleep(Duration::from_secs(second).saturating_sub(start.elapsed()));
-                if proxy
-                    .send_event(Repaint {
-                        when: Instant::now(),
-                        pass: 0,
-                        command: Some(command),
-                        input: None,
-                    })
-                    .is_err()
-                {
+                if proxy.send_event(HostEvent::Command(command)).is_err() {
                     break;
                 }
             }

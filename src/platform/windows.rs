@@ -40,6 +40,25 @@ pub(super) fn attach_parent_console() {
     }
 }
 
+pub(crate) fn request_foreground(window: &winit::window::Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetForegroundWindow(window: *mut std::ffi::c_void) -> i32;
+    }
+
+    if let Ok(handle) = window.window_handle()
+        && let RawWindowHandle::Win32(handle) = handle.as_raw()
+    {
+        // SAFETY: the live winit window owns the HWND for the duration of this call.
+        // Windows decides whether the requested activation may take focus.
+        unsafe {
+            SetForegroundWindow(std::ptr::without_provenance_mut(handle.hwnd.get() as usize));
+        }
+    }
+}
+
 pub(super) fn reduce_motion() -> bool {
     #[link(name = "user32")]
     unsafe extern "system" {

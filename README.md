@@ -88,15 +88,17 @@ Install Rust and Xcode Command Line Tools (`xcode-select --install`), then run f
 cargo run --locked --release -- "$HOME"
 ```
 
-Download and run the standalone Windows executable from [GitHub Releases](https://github.com/siarheisinelnikau/space-sniffer/releases/latest). The x86-64 executable is named **SpaceSniffer-vVERSION.exe**, such as `SpaceSniffer-v0.7.0.exe`. The file needs no installation or extraction. For Ubuntu x86-64, download **SpaceSniffer-vVERSION-ubuntu-amd64.deb** and install it with `sudo apt install ./SpaceSniffer-v0.7.0-ubuntu-amd64.deb`. This adds the application-menu launcher. Packages are built on Ubuntu 22.04 and macOS remains a source build. See the [release naming and publishing rules](CONTRIBUTING.md#releases).
+Download and run the standalone Windows executable from [GitHub Releases](https://github.com/siarheisinelnikau/space-sniffer/releases/latest). The x86-64 executable is named **SpaceSniffer-vVERSION.exe**, such as `SpaceSniffer-v0.7.1.exe`. The file needs no installation or extraction. For Ubuntu x86-64, download **SpaceSniffer-vVERSION-ubuntu-amd64.deb** and install it with `sudo apt install ./SpaceSniffer-v0.7.1-ubuntu-amd64.deb`. This adds the application-menu launcher. Packages are built on Ubuntu 22.04 and macOS remains a source build. See the [release naming and publishing rules](CONTRIBUTING.md#releases).
 
 ## Language and appearance
 
 Open **Settings** from the sidebar and use **Language** to choose **English**, **Русский**, **Français**, **Deutsch**, **Español**, or **Italiano**. The interface changes immediately, including the scan controls, progress and watcher messages, selection actions, filters, help, and update settings. English is the default language and the fallback for unknown messages. Filenames, paths, filter syntax, release notes supplied by GitHub, and technical operating-system details retain their original text.
 
-Choose **Light** or **Dark** beside **Theme** to change the interface immediately. Both preferences are saved with the existing per-user settings and survive restarting or updating the portable executable. Existing installations keep the dark appearance until another theme is selected. Language and theme changes do not start a scan, contact a server, or introduce a recurring redraw timer.
+Choose **Light** or **Dark** beside **Theme** to change the interface immediately. The selected theme also applies to the launch scene and survives restarting or updating the portable executable. New profiles and older profiles without a saved theme start in Dark.
 
-Clear **Show splash screen on launch** to go straight to the workspace. Click or press a key to skip the animation for one launch. The app also opens directly when the desktop requests reduced motion. Starting the app again brings the existing window forward and opens a folder supplied on the command line in that window.
+Clear **Show splash screen on launch** to go straight to the workspace. Click or press a key to skip the animation for one launch. The app also opens directly when the desktop requests reduced motion. On Windows, starting the app again while its window is minimized or hidden follows the same splash preference. Restoring it from the taskbar goes straight to the workspace. A folder supplied on the command line opens in the existing window.
+
+On Windows, the main window remembers its position and size. If the display setup changes, the window opens within the nearest available work area.
 
 ![Space Sniffer Settings on Windows with language, theme, and the startup splash preference](docs/settings.png)
 

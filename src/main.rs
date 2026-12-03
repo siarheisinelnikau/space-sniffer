@@ -112,7 +112,10 @@ fn run_gpu(
         "Space Sniffer",
         options,
         Box::new(move |cc| {
-            let mailbox = instance::Mailbox::watch(mailbox, cc.egui_ctx.clone())?;
+            let ctx = cc.egui_ctx.clone();
+            let mailbox = instance::Mailbox::watch(mailbox, move || {
+                ctx.request_repaint_after(std::time::Duration::from_millis(1));
+            })?;
             Ok(Box::new(
                 app::App::new(&cc.egui_ctx, cc.storage, path)
                     .with_mailbox(mailbox)

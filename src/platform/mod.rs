@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
 mod linux;
 pub mod volumes;
+#[cfg(target_os = "windows")]
+pub(crate) mod window_placement;
 
 #[cfg(target_os = "windows")]
 #[path = "windows.rs"]
@@ -38,6 +40,9 @@ pub fn attach_parent_console() {
     #[cfg(target_os = "windows")]
     native::attach_parent_console();
 }
+
+#[cfg(target_os = "windows")]
+pub(crate) use native::request_foreground;
 
 pub(crate) fn data_directory() -> Option<PathBuf> {
     #[cfg(any(feature = "diagnostics", feature = "screenshots"))]
