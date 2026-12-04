@@ -278,7 +278,6 @@ messages! {
     ("Settings", "Настройки", "Paramètres", "Einstellungen", "Configuración", "Impostazioni"),
     ("Show splash screen on launch", "Показывать заставку при запуске", "Afficher l’écran de démarrage au lancement", "Startbildschirm beim Öffnen anzeigen", "Mostrar la pantalla de inicio al abrir", "Mostra la schermata all’avvio"),
     ("Disk usage explorer", "Анализ занятого места", "Explorateur d’espace disque", "Speicherplatz analysieren", "Explorador de espacio en disco", "Esplora lo spazio su disco"),
-    ("Skip", "Пропустить", "Passer", "Überspringen", "Omitir", "Salta"),
     ("Theme", "Тема", "Thème", "Design", "Tema", "Tema"),
     ("Light", "Светлая", "Clair", "Hell", "Claro", "Chiaro"),
     ("Dark", "Тёмная", "Sombre", "Dunkel", "Oscuro", "Scuro"),

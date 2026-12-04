@@ -133,7 +133,7 @@ impl App {
             && !capture_requested()
             && motion.allows_animation()
         {
-            self.splash = Some(crate::splash::Splash::load(&self.ctx));
+            self.splash = Some(crate::splash::Splash::new());
             return true;
         }
         false
@@ -1721,20 +1721,22 @@ impl App {
         // after the native host's first successful visible present.
         #[cfg(not(target_os = "windows"))]
         self.splash_presented(Instant::now());
-        if let Some(splash) = self.splash.take()
-            && let Some(frame) = splash.frame(ctx)
-        {
+        if let Some(mut splash) = self.splash.take() {
+            // A click or key press runs the ending of the scene at once.
             if crate::splash::Splash::skip_requested(ctx) {
-                splash.paint(ctx, frame, self.preferences);
-                ctx.request_repaint();
+                splash.dismiss(Instant::now());
+            }
+            if let Some(frame) = splash.frame(ctx) {
+                let scene = splash.scene(ctx, frame, self.preferences.theme);
+                // The workspace is drawn under the scene for the wipe that reveals it, and while
+                // the clock waits for steady frames, which prepares its text.
+                if scene.shows_workspace() || frame.settling() {
+                    self.draw_workspace(ctx);
+                }
+                scene.paint(ctx, self.preferences);
+                self.splash = Some(splash);
                 return;
             }
-            if frame.shows_workspace() {
-                self.draw_workspace(ctx);
-            }
-            splash.paint(ctx, frame, self.preferences);
-            self.splash = Some(splash);
-            return;
         }
         self.draw_workspace(ctx);
     }

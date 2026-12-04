@@ -96,7 +96,7 @@ Open **Settings** from the sidebar and use **Language** to choose **English**, *
 
 Choose **Light** or **Dark** beside **Theme** to change the interface immediately. The selected theme also applies to the launch scene and survives restarting or updating the portable executable. New profiles and older profiles without a saved theme start in Dark.
 
-Clear **Show splash screen on launch** to go straight to the workspace. Click or press a key to skip the animation for one launch. The app also opens directly when the desktop requests reduced motion. On Windows, starting the app again while its window is minimized or hidden follows the same splash preference. Restoring it from the taskbar goes straight to the workspace. A folder supplied on the command line opens in the existing window.
+At launch, a copper scan line sweeps across a wall of brushed metal blocks, the files of a large folder slide in with their treemap colors, and the scene wipes away to the workspace. Clear **Show splash screen on launch** to go straight to the workspace. Click or press a key to end the scene early for one launch. The app also opens directly when the desktop requests reduced motion. On Windows, starting the app again while its window is minimized or hidden follows the same splash preference. Restoring it from the taskbar goes straight to the workspace. A folder supplied on the command line opens in the existing window.
 
 On Windows, the main window remembers its position and size. If the display setup changes, the window opens within the nearest available work area.
 
