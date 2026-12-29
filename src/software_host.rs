@@ -128,7 +128,8 @@ impl SoftwareHost {
             window.as_ref(),
             Some(window.scale_factor() as f32),
             window.theme(),
-            None,
+            // The CPU renderer can keep a padded 4K splash at native resolution.
+            Some(4096),
         );
         let motion = self
             .motion

@@ -45,7 +45,7 @@ CI package or provide a newer Python; CI installs Python 3.13 explicitly.
 
 ```sh
 python3 scripts/package_linux.py
-sudo apt install ./target/debian/SpaceSniffer-v0.6.1-ubuntu-amd64.deb
+sudo apt install ./target/debian/SpaceSniffer-v0.8.0-ubuntu-amd64.deb
 ```
 
 The script takes `--binary` and `--output` overrides, accepts amd64/arm64 Linux

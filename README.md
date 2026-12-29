@@ -88,7 +88,7 @@ Install Rust and Xcode Command Line Tools (`xcode-select --install`), then run f
 cargo run --locked --release -- "$HOME"
 ```
 
-Download and run the standalone Windows executable from [GitHub Releases](https://github.com/siarheisinelnikau/space-sniffer/releases/latest). The x86-64 executable is named **SpaceSniffer-vVERSION.exe**, such as `SpaceSniffer-v0.7.1.exe`. The file needs no installation or extraction. For Ubuntu x86-64, download **SpaceSniffer-vVERSION-ubuntu-amd64.deb** and install it with `sudo apt install ./SpaceSniffer-v0.7.1-ubuntu-amd64.deb`. This adds the application-menu launcher. Packages are built on Ubuntu 22.04 and macOS remains a source build. See the [release naming and publishing rules](CONTRIBUTING.md#releases).
+Download and run the standalone Windows executable from [GitHub Releases](https://github.com/siarheisinelnikau/space-sniffer/releases/latest). The x86-64 executable is named **SpaceSniffer-vVERSION.exe**, such as `SpaceSniffer-v0.8.0.exe`. The file needs no installation or extraction. For Ubuntu x86-64, download **SpaceSniffer-vVERSION-ubuntu-amd64.deb** and install it with `sudo apt install ./SpaceSniffer-v0.8.0-ubuntu-amd64.deb`. This adds the application-menu launcher. Packages are built on Ubuntu 22.04 and macOS remains a source build. See the [release naming and publishing rules](CONTRIBUTING.md#releases).
 
 ## Language and appearance
 
@@ -124,7 +124,7 @@ Starting after 0.6.1, each release uploads one Windows executable and one Ubuntu
 
 ![Space Sniffer Updates settings showing the installed version, startup-check preference, and manual update check](docs/updates.png)
 
-The Updates window in Space Sniffer 0.5.0 on Windows, including the persistent startup-check setting. Language and theme choices are in the sidebar and also apply to this window.
+The Updates window shows the installed version and the startup-check preference. The language and theme chosen in Settings also apply to this window.
 
 ## Explore a scan
 
@@ -148,7 +148,9 @@ Large filters show **Filtering** progress while the previous filter stays visibl
 | `Backspace` | Go to the parent folder when not editing text |
 | **Depth** | Show 1–6 nested levels |
 | **Classic** | Switch the treemap palette |
-| **Copy path** / **Reveal** | Copy the selection's path / open the system file manager |
+| Right-click a tile or a name in the sidebar list | Open the folder, show a file in its folder, or copy its path |
+
+On Windows, choose **Open in Explorer** to see a folder’s contents or **Show in Explorer** to highlight a file without running it. You can also use these actions and **Copy path** under **Selected**. Opening Explorer leaves your current scan and zoom in place. On Ubuntu, the file manager opens the folder or the file’s parent directory.
 
 Zero-byte entries are available in the list but have no treemap area. During scanning, the inspector lists up to 100 discovered children; after completion it lists up to 100 of the largest children.
 

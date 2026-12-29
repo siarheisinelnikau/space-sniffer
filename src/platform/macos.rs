@@ -23,9 +23,12 @@ pub(super) fn roots() -> Vec<PathBuf> {
     roots
 }
 
-pub(super) fn reveal_command(path: &Path, _is_directory: bool) -> Command {
+pub(super) fn reveal_command(path: &Path, is_directory: bool) -> Command {
     let mut command = Command::new("/usr/bin/open");
-    command.arg("-R").arg(path);
+    if !is_directory {
+        command.arg("-R");
+    }
+    command.arg(path);
     command
 }
 
@@ -40,13 +43,14 @@ mod tests {
     #[test]
     fn finder_selection_keeps_a_filename_as_a_literal_argument() {
         let path = Path::new("/Volumes/Test Disk/a;$(literal).txt");
-        for is_directory in [false, true] {
-            let command = reveal_command(path, is_directory);
-            assert_eq!(command.get_program(), "/usr/bin/open");
-            assert_eq!(
-                command.get_args().collect::<Vec<_>>(),
-                [std::ffi::OsStr::new("-R"), path.as_os_str()]
-            );
-        }
+        let command = reveal_command(path, false);
+        assert_eq!(command.get_program(), "/usr/bin/open");
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [std::ffi::OsStr::new("-R"), path.as_os_str()]
+        );
+        let folder = path.parent().unwrap();
+        let command = reveal_command(folder, true);
+        assert_eq!(command.get_args().collect::<Vec<_>>(), [folder.as_os_str()]);
     }
 }

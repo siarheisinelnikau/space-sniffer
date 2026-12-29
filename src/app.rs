@@ -1096,16 +1096,10 @@ impl App {
         }
         self.volume_details(ui, node);
         let is_dir = node.is_dir();
-        let path = node.path.to_string_lossy().into_owned();
+        self.file_manager_button(ui, self.selected);
         ui.horizontal_wrapped(|ui| {
             if ui.button(language.text("Copy path")).clicked() {
-                ui.ctx().copy_text(path.clone());
-            }
-            if ui.button(language.text("Reveal")).clicked()
-                && let Err(error) =
-                    crate::platform::reveal(&self.model.tree.nodes[self.selected].path, is_dir)
-            {
-                self.error = Some(error);
+                self.copy_path(ui, self.selected);
             }
             if ui
                 .add_enabled(
@@ -1117,6 +1111,45 @@ impl App {
                 self.navigate(self.selected);
             }
         });
+    }
+
+    fn file_manager_button(&mut self, ui: &mut egui::Ui, id: usize) -> bool {
+        let node = &self.model.tree.nodes[id];
+        let label = match (cfg!(target_os = "windows"), node.is_dir()) {
+            (true, true) => "Open in Explorer",
+            (true, false) => "Show in Explorer",
+            (false, true) => "Open in file manager",
+            (false, false) => "Show in folder",
+        };
+        if !ui.button(self.preferences.language.text(label)).clicked() {
+            return false;
+        }
+        if let Err(error) = crate::platform::reveal(&node.path, node.is_dir()) {
+            self.error = Some(error);
+        }
+        true
+    }
+
+    fn copy_path(&self, ui: &egui::Ui, id: usize) {
+        ui.ctx().copy_text(
+            self.model.tree.nodes[id]
+                .path
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+
+    fn path_menu(&mut self, ui: &mut egui::Ui, id: usize) {
+        if self.file_manager_button(ui, id) {
+            ui.close();
+        }
+        if ui
+            .button(self.preferences.language.text("Copy path"))
+            .clicked()
+        {
+            self.copy_path(ui, id);
+            ui.close();
+        }
     }
 
     fn volume_details(&self, ui: &mut egui::Ui, node: &Node) {
@@ -1197,6 +1230,7 @@ impl App {
                     if response.double_clicked() {
                         self.navigate(id);
                     }
+                    response.context_menu(|ui| self.path_menu(ui, id));
                 }
                 if !complete {
                     ui.small(language.text("Finding matching entries…"));
@@ -1651,15 +1685,8 @@ impl App {
             }
         }
         response.context_menu(|ui| {
-            if ui.button(language.text("Copy selected path")).clicked() {
-                ui.ctx().copy_text(
-                    self.model.tree.nodes[self.selected]
-                        .path
-                        .to_string_lossy()
-                        .into_owned(),
-                );
-                ui.close();
-            }
+            self.path_menu(ui, self.selected);
+            ui.separator();
             if ui
                 .add_enabled(
                     self.model.tree.nodes[self.selected].is_dir(),
@@ -2294,6 +2321,68 @@ mod tests {
             timings[23],
             timings[24]
         );
+    }
+
+    #[test]
+    fn right_click_targets_the_folder_or_file_without_zooming() {
+        use egui::{Event, PointerButton, epaint::Shape};
+        for id in [1, 2] {
+            let ctx = egui::Context::default();
+            ctx.style_mut(|style| style.animation_time = 0.);
+            let mut app = App::empty(ctx.clone());
+            app.install_model(LiveTree::new(tree(0)));
+            let draw = |app: &mut App, events| {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 520.))),
+                    events,
+                    ..Default::default()
+                };
+                ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| app.canvas(ui));
+                })
+            };
+            draw(&mut app, vec![]);
+            let tile = app
+                .map_cache
+                .as_ref()
+                .unwrap()
+                .tiles
+                .iter()
+                .find(|tile| tile.id == id)
+                .unwrap();
+            let pos = tile.rect.center_top() + Vec2::new(0., 10.);
+            for pressed in [true, false] {
+                draw(
+                    &mut app,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Secondary,
+                            pressed,
+                            modifiers: Default::default(),
+                        },
+                    ],
+                );
+            }
+            let output = draw(&mut app, vec![]);
+            assert_eq!((app.selected, app.zoom), (id, 0));
+            let labels: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    Shape::Text(text) => Some(text.galley.text()),
+                    _ => None,
+                })
+                .collect();
+            let actions = if cfg!(target_os = "windows") {
+                ["Open in Explorer", "Show in Explorer"]
+            } else {
+                ["Open in file manager", "Show in folder"]
+            };
+            assert!(labels.contains(&actions[id - 1]), "{labels:?}");
+            assert!(labels.contains(&"Copy path"));
+        }
     }
 
     #[test]

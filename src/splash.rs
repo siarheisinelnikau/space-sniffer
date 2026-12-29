@@ -151,9 +151,7 @@ impl Splash {
     /// window's size, scale or theme changes.
     pub(crate) fn scene(&mut self, ctx: &egui::Context, frame: Frame, theme: Theme) -> Scene<'_> {
         let viewport = ctx.content_rect();
-        let ppp = ctx.pixels_per_point();
-        let size =
-            [viewport.width(), viewport.height()].map(|side| (side * ppp).round().max(1.) as i32);
+        let (size, ppp) = raster_size(ctx, viewport);
         if !self
             .stage
             .as_ref()
@@ -164,6 +162,18 @@ impl Splash {
         let stage = self.stage.as_ref().expect("the stage was just prepared");
         Scene::new(frame, viewport, stage)
     }
+}
+
+/// Leave room for the duplicated edge pixels. Scale only the artwork when the
+/// viewport exceeds the renderer's texture limit, keeping layout in points.
+fn raster_size(ctx: &egui::Context, viewport: Rect) -> ([i32; 2], f32) {
+    let limit = ctx.input(|input| input.max_texture_side) as f32 - wall::PAD as f32;
+    let ppp = ctx
+        .pixels_per_point()
+        .min(limit / viewport.size().max_elem().max(1.));
+    let size =
+        [viewport.width(), viewport.height()].map(|side| (side * ppp).round().max(1.) as i32);
+    (size, ppp)
 }
 
 #[derive(Clone, Copy)]
@@ -811,8 +821,23 @@ mod tests {
     }
 
     fn stage(ctx: &egui::Context, viewport: Rect) -> Stage {
-        let size = [viewport.width(), viewport.height()].map(|side| side as i32);
-        Stage::new(ctx, size, 1., Theme::Dark)
+        let (size, ppp) = raster_size(ctx, viewport);
+        Stage::new(ctx, size, ppp, Theme::Dark)
+    }
+
+    #[test]
+    fn padded_splash_fits_wide_and_tall_texture_limits_without_cropping() {
+        let ctx = egui::Context::default();
+        let limit = ctx.input(|input| input.max_texture_side) as i32;
+        for size in [vec2(3840., 2160.), vec2(2160., 3840.), vec2(1280., 760.)] {
+            let ([w, h], scale) = raster_size(&ctx, Rect::from_min_size(Pos2::ZERO, size));
+            assert!(w.max(h) + wall::PAD <= limit);
+            assert!((w as f32 - scale * size.x).abs() <= 0.5);
+            assert!((h as f32 - scale * size.y).abs() <= 0.5);
+            if size.x == 1280. {
+                assert_eq!(scale, 1.);
+            }
+        }
     }
 
     #[test]
@@ -837,7 +862,7 @@ mod tests {
         let ctx = egui::Context::default();
         for viewport in viewports() {
             let stage = stage(&ctx, viewport);
-            let folder = stage.wall.plan.folder.points(1.);
+            let folder = stage.wall.plan.folder.points(stage.wall.ppp);
             let from = stage.files_from();
             assert!(beam(from) * viewport.width() >= folder.left());
             assert!(from + 4. * FILE_STAGGER + FILE <= WIPE.0);

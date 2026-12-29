@@ -77,6 +77,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn explorer_opens_the_folder_itself_including_roots_and_network_paths() {
+        for path in [
+            r"C:\",
+            r"C:\Photos, 2026\Поездка & море",
+            r"\\server\shared disk\Reports",
+        ] {
+            let path = Path::new(path);
+            let command = reveal_command(path, true);
+            assert_eq!(command.get_program(), "explorer.exe");
+            assert_eq!(command.get_args().collect::<Vec<_>>(), [path.as_os_str()]);
+        }
+    }
+
+    #[test]
     fn reveal_keeps_paths_with_spaces_and_commas_in_one_literal_argument() {
         let path = Path::new(r"C:\sample folder\a,b.txt");
         let command = reveal_command(path, false);
